@@ -886,7 +886,7 @@ library = Library(
         # imported OtlpCommon is emitted once, as `otlpgen/otlpcommon` (+ `…direct`), which
         # the four signal packages refer to (Dagr spec/37 §18). OtlpProfilesGraph holds it
         # as vtable nodes, a different wire shape, and keeps its own copy.
-        Go(out="go/gen", package="otlpgen", layout="package-per-graph"),
+        Go(out="go/gen", package="otlpgen", layout="package-per-graph", features=["refs"]),
         # The Rust crate carries the lazy reader and spec/19's lazy Arrow producer
         # (`arrow` implies `lazy`): one normalised table per node type, and `AnyValue` —
         # a recursive union Arrow cannot inline — as its own table keyed by a surrogate
