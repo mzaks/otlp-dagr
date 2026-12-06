@@ -892,7 +892,7 @@ library = Library(
         # a recursive union Arrow cannot inline — as its own table keyed by a surrogate
         # id. That is the input to the OTAP bridge (spec/38 §9, §14 step 8); it is not
         # the OTAP record-batch schema yet.
-        Rust(out="rust/gen", features=["arrow"]),
+        Rust(out="rust/gen", features=["arrow", "refs"]),
         # The C++ headers (Dagr spec/41): `cpp/shmdirect` records direct instruments into
         # the two metrics regions from a C++ app; the Go `dagrshm` receiver reads them
         # (spec/38 §10.3.1).

@@ -5816,7 +5816,7 @@
     "java/gen/src/main/java/otlpgen/SpanLog.java": "sha256:6cc9a8f2324f8ae63a9dc8b4a2ea7f2dc4f4213db144a4050ae74378c4c6c2f0",
     "rust/gen/Cargo.toml": "sha256:c01c54ed4c18b431815af8668b155f35e7d41084aa7f97aff7ce01dfbcb7f9b3",
     "rust/gen/build.rs": "sha256:ef0170542199cbb707b78fb06eac8978eceb6bf64e710aabd54943134da4a62c",
-    "rust/gen/src/dagr_runtime.rs": "sha256:168293023ff366501e84bcc4a87a98104cc052a29f9c4d516fd607718e580e76",
+    "rust/gen/src/dagr_runtime.rs": "sha256:1e2f4865e44b50e9387de0f4c92d1c4878e836c3fb0e6fc7e9121180e4ef5893",
     "rust/gen/src/lib.rs": "sha256:f9a128202a1d9445763221b374f903fcda1460308aa95ffcd8cba50ee121bf4f",
     "rust/gen/src/log_record_log_sink.rs": "sha256:c6bad0591c3d744d941a244985cb52d01f5071f6268a416ce8155107c5a6cda6",
     "rust/gen/src/metric_log_sink.rs": "sha256:2e6bef0108feb4a6c1c834bdae2712e3af77b8fb716d95cb29838b6686502709",
@@ -5833,7 +5833,7 @@
     "rust/gen/src/otlp_profiles.rs": "sha256:b37354c6084a728ded8a5058b403da77799a46e95d1ac9fa7b78e9d755d0646b",
     "rust/gen/src/otlp_profiles_arrow.rs": "sha256:981d907aba3c4da139d1edc11eb510c167fabed9b6847796c81b9d794f62d2a4",
     "rust/gen/src/otlp_profiles_core.rs": "sha256:334a2b12ff20b61b9aa9bbd0d340e958752fdac9d733af8b5d4e58dc8db85ca4",
-    "rust/gen/src/otlp_profiles_graph.rs": "sha256:64292a3c210dc03a61e6c75b4838c93d87ff10e27fc96fe65cbe5751c9fea7e9",
+    "rust/gen/src/otlp_profiles_graph.rs": "sha256:20e8a381ef716538d438ac846d64e9596112123cfd7e1e49a1ea232df0e6f78c",
     "rust/gen/src/otlp_profiles_graph_arrow.rs": "sha256:0b514d2b1a898d8cdc1d4b8a5364706c1a4e67abd9a63f818deab6810b54cd47",
     "rust/gen/src/otlp_profiles_graph_lazy.rs": "sha256:dd6a04497da491ffbca5bd42c6a99c81bf6476938f03c3f598b0883639a8ce12",
     "rust/gen/src/otlp_profiles_lazy.rs": "sha256:9343ec0b1c3b63011cd8aa74d360bfa4371454ce8c932831c2b54ddc8807807c",
@@ -5846,7 +5846,7 @@
   },
   "provenance": {
     "command": "dagr build",
-    "generated_at": "2026-12-06T12:41:00.248567+00:00",
+    "generated_at": "2026-12-06T14:24:52.033372+00:00",
     "host": null,
     "tool_version": "dagr 2026.11.9"
   },
@@ -5866,6 +5866,7 @@
       "exclude": [],
       "features": [
         "arrow",
+        "refs",
         "lazy"
       ],
       "lang": "rust",
