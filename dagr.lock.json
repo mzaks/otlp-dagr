@@ -5725,7 +5725,7 @@
     "cpp/gen/include/otlpgen/span_log.hpp": "sha256:7b89c9ff38933e4101fe1fd4e237275c98f1dda30e1f53c895ae53041630bc02",
     "go/gen/dagr/owner.go": "sha256:f8f0332e779d87407fa596c72e02cc3dbf24aebe886ab8f8ea3e30b02548bd24",
     "go/gen/dagr/reader.go": "sha256:25a0af9bd4022447bbb9ee73ff74d3d87b6583b30e012200ca8d394bbbd5f58e",
-    "go/gen/dagr/writer.go": "sha256:92a9b6b8bb4a59108922057d5ff1d15768ef4661efbce359c07abeb3be50e074",
+    "go/gen/dagr/writer.go": "sha256:47e8410b6eb297149966de0b1ba4bffa24e8dcb203a382248331ce12db04ab29",
     "go/gen/go.mod": "sha256:a31961fab517fcdc05aefcf74884d3f0c15eef029955a4e8c25b7a967a3509e9",
     "go/gen/logrecordlog/log_record_log.go": "sha256:4b19e58979c0b271dda22f4d89bbbaf9050430f145568e63e26863076737c2d8",
     "go/gen/metriclog/metric_log.go": "sha256:c92fccdb5e19851e00be806b26ec42fdddfac32cdc4fe408c7dddeac2e100f0a",
@@ -5748,7 +5748,7 @@
     "go/gen/otlpprofilesgraph/otlp_profiles_graph.go": "sha256:e17e8e97648f4f4bb91b866969d88de95803ab65ee236eb72e7ede0804bf0735",
     "go/gen/otlpprofilesgraph/otlp_profiles_graph_arena.go": "sha256:d248b1be4fb0e69dfbcafab38481b0db5fa1c2c4763be1e10fde30bfb297159e",
     "go/gen/otlpprofilesgraph/otlp_profiles_graph_serde.go": "sha256:48c5a382c1527e6307935d1a9d0aa744b2b8a96c076c1c5002d38ab61ad3a4c0",
-    "go/gen/otlpprofilesgraphrefs/otlp_profiles_graph.go": "sha256:3271fd32a262a9c459c75c4b5b6b3b0cf4b16262b066acdb31fcd40b1490a4e4",
+    "go/gen/otlpprofilesgraphrefs/otlp_profiles_graph.go": "sha256:6cf8830a9e24d025480b5c2495bafb93e66ab30d5ea69cdf8c8449c4dc789aef",
     "go/gen/otlptraces/otlp_traces.go": "sha256:6a48d7668b1ab75d0524104314bab0597fb799055d3aaed51354d3bf8f8d4df5",
     "go/gen/otlptraces/otlp_traces_arena.go": "sha256:d87ebccd1bf593be8f8c25288bead3338690389a2db49a7c3f5ae4bc4de52b1e",
     "go/gen/otlptraces/otlp_traces_serde.go": "sha256:65c53f5cdb570c81bbd68865f5f952665c2f74405ae2be57c2008c7967005264",
@@ -5846,7 +5846,7 @@
   },
   "provenance": {
     "command": "dagr build",
-    "generated_at": "2026-12-05T17:36:29.123977+00:00",
+    "generated_at": "2026-12-06T11:44:10.010478+00:00",
     "host": null,
     "tool_version": "dagr 2026.11.9"
   },

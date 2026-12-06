@@ -21,6 +21,7 @@ type Refs struct {
 	dc  pprofile.ProfilesDictionary
 	str pcommon.StringSlice
 
+	strs   []dagr.Str
 	fns    []r.Function
 	maps   []r.Mapping
 	locs   []r.Location
@@ -57,11 +58,13 @@ func some[T comparable](v T) dagr.Opt[T] {
 	return dagr.Some(v)
 }
 
-func someSlice[T any](v []T) dagr.Opt[[]T] {
+// orNil is the array field for v: an empty list is an absent field (nil), as in the arena
+// bridge. A reference or a slice field is absent as its zero value (spec/51 §3).
+func orNil[T any](v []T) []T {
 	if len(v) == 0 {
-		return dagr.Opt[[]T]{}
+		return nil
 	}
-	return dagr.Some(v)
+	return v
 }
 
 // AppendTo encodes pd and appends the bytes to dst.
@@ -70,6 +73,7 @@ func (d *Refs) AppendTo(dst []byte, pd pprofile.Profiles) []byte {
 	w.Reset()
 	d.dc = pd.Dictionary()
 	d.str = d.dc.StringTable()
+	d.strs = cleared(d.strs, d.str.Len())
 	d.fns = cleared(d.fns, d.dc.FunctionTable().Len())
 	d.maps = cleared(d.maps, d.dc.MappingTable().Len())
 	d.locs = cleared(d.locs, max(d.dc.LocationTable().Len(), 1))
@@ -89,33 +93,58 @@ func (d *Refs) AppendTo(dst []byte, pd pprofile.Profiles) []byte {
 			}
 			s := sp.Scope()
 			scope := w.PutInstrumentationScope(r.InstrumentationScopeFields{
-				Name: some(s.Name()), Version: some(s.Version()),
-				Attributes:             someSlice(d.keyValues(s.Attributes())),
+				Name: str(s.Name()), Version: str(s.Version()),
+				Attributes:             orNil(d.keyValues(s.Attributes())),
 				DroppedAttributesCount: some(s.DroppedAttributesCount())})
 			sps = append(sps, w.PutScopeProfiles(r.ScopeProfilesFields{
-				Scope: dagr.Some(scope), Profiles: someSlice(ps), SchemaURL: some(sp.SchemaUrl())}))
+				Scope: scope, Profiles: orNil(ps), SchemaURL: str(sp.SchemaUrl())}))
 		}
 		res := w.PutResource(r.ResourceFields{
-			Attributes:             someSlice(d.keyValues(rp.Resource().Attributes())),
+			Attributes:             orNil(d.keyValues(rp.Resource().Attributes())),
 			DroppedAttributesCount: some(rp.Resource().DroppedAttributesCount())})
 		rps = append(rps, w.PutResourceProfiles(r.ResourceProfilesFields{
-			Resource: dagr.Some(res), ScopeProfiles: someSlice(sps), SchemaURL: some(rp.SchemaUrl())}))
+			Resource: res, ScopeProfiles: orNil(sps), SchemaURL: str(rp.SchemaUrl())}))
 	}
-	return w.FinishAppend(dst, w.PutProfilesData(r.ProfilesDataFields{ResourceProfiles: someSlice(rps)}))
+	return w.FinishAppend(dst, w.PutProfilesData(r.ProfilesDataFields{ResourceProfiles: orNil(rps)}))
 }
 
-func (d *Refs) s(i int32) dagr.Opt[string] {
+// s is string-table entry i as a field value: put once per build and kept, so that every
+// field naming it is written without a lookup. Index 0 and "" are the absent field.
+func (d *Refs) s(i int32) dagr.Str {
+	if i <= 0 || int(i) >= len(d.strs) {
+		return dagr.Str{}
+	}
+	if !d.strs[i].IsSet() {
+		v := d.str.At(int(i))
+		if v == "" {
+			return dagr.Str{}
+		}
+		d.strs[i] = d.w.PutString(v)
+	}
+	return d.strs[i]
+}
+
+// os is entry i for a PACKED node, which holds its strings inline.
+func (d *Refs) os(i int32) dagr.Opt[string] {
 	if i <= 0 || int(i) >= d.str.Len() {
 		return dagr.Opt[string]{}
 	}
 	return some(d.str.At(int(i)))
 }
 
+// str is a string that has no table index, by content; "" is the absent field.
+func str(v string) dagr.Str {
+	if v == "" {
+		return dagr.Str{}
+	}
+	return dagr.S(v)
+}
+
 func (d *Refs) keyValues(m pcommon.Map) []r.KeyValue {
 	d.sKV = d.sKV[:0]
 	for k, v := range m.All() {
 		val := d.any(v) // a Map / Slice value puts its own KeyValues: not through sKV
-		d.sKV = append(d.sKV, d.w.PutKeyValue(r.KeyValueFields{Key: some(k), Value: val}))
+		d.sKV = append(d.sKV, d.w.PutKeyValue(r.KeyValueFields{Key: str(k), Value: val}))
 	}
 	return d.sKV
 }
@@ -141,26 +170,28 @@ func (d *Refs) any(v pcommon.Value) dagr.Opt[r.AnyValueValue] {
 	case pcommon.ValueTypeMap:
 		var kvs []r.KeyValue
 		for k, e := range v.Map().All() {
-			kvs = append(kvs, d.w.PutKeyValue(r.KeyValueFields{Key: some(k), Value: d.any(e)}))
+			kvs = append(kvs, d.w.PutKeyValue(r.KeyValueFields{Key: str(k), Value: d.any(e)}))
 		}
 		return dagr.Some(r.AnyValueKvlistValue(kvs))
 	}
 	return dagr.Opt[r.AnyValueValue]{}
 }
 
-func (d *Refs) valueType(v pprofile.ValueType) dagr.Opt[r.ValueType] {
+// valueType puts the packed ValueType node: under a regular node a packed node is a
+// reference too (spec/51 §5). No type and no unit is the absent field.
+func (d *Refs) valueType(v pprofile.ValueType) r.ValueType {
 	if v.TypeStrindex() == 0 && v.UnitStrindex() == 0 {
-		return dagr.Opt[r.ValueType]{}
+		return r.ValueType{}
 	}
-	return dagr.Some(r.ValueType{Type: d.s(v.TypeStrindex()), Unit: d.s(v.UnitStrindex())})
+	return d.w.PutValueType(r.ValueTypeFields{Type: d.os(v.TypeStrindex()), Unit: d.os(v.UnitStrindex())})
 }
 
-func (d *Refs) attrList(idx pcommon.Int32Slice) dagr.Opt[[]r.KeyValueAndUnit] {
+func (d *Refs) attrList(idx pcommon.Int32Slice) []r.KeyValueAndUnit {
 	d.sAttrs = d.sAttrs[:0]
 	for j := 0; j < idx.Len(); j++ {
 		d.sAttrs = append(d.sAttrs, d.attr(idx.At(j)))
 	}
-	return someSlice(d.sAttrs)
+	return orNil(d.sAttrs)
 }
 
 func (d *Refs) profile(p pprofile.Profile) r.Profile {
@@ -171,15 +202,15 @@ func (d *Refs) profile(p pprofile.Profile) r.Profile {
 	}
 	f := r.ProfileFields{
 		SampleType: d.valueType(p.SampleType()), PeriodType: d.valueType(p.PeriodType()),
-		Samples:      someSlice(d.sSamples),
+		Samples:      orNil(d.sSamples),
 		TimeUnixNano: some(uint64(p.Time())), DurationNano: some(p.DurationNano()), Period: some(p.Period()),
 		DroppedAttributesCount: some(p.DroppedAttributesCount()),
-		OriginalPayloadFormat:  some(p.OriginalPayloadFormat()),
-		OriginalPayload:        someSlice(p.OriginalPayload().AsRaw()),
+		OriginalPayloadFormat:  str(p.OriginalPayloadFormat()),
+		OriginalPayload:        orNil(p.OriginalPayload().AsRaw()),
 		Attributes:             d.attrList(p.AttributeIndices()),
 	}
 	if id := p.ProfileID(); !id.IsEmpty() {
-		f.ProfileID = dagr.Some(id[:])
+		f.ProfileID = id[:]
 	}
 	return d.w.PutProfile(f)
 }
@@ -191,22 +222,22 @@ func (d *Refs) sample(s pprofile.Sample) r.Sample {
 		for j := 0; j < ts.Len(); j++ {
 			d.u64 = append(d.u64, ts.At(j))
 		}
-		f.TimestampsUnixNano = dagr.Some(d.u64)
+		f.TimestampsUnixNano = d.u64
 	}
 	if vs := s.Values(); vs.Len() > 0 {
 		d.i64 = d.i64[:0]
 		for j := 0; j < vs.Len(); j++ {
 			d.i64 = append(d.i64, vs.At(j))
 		}
-		f.Values = dagr.Some(d.i64)
+		f.Values = d.i64
 	}
 	f.Attributes = d.attrList(s.AttributeIndices())
 	return d.w.PutSample(f)
 }
 
-func (d *Refs) stack(i int32) dagr.Opt[r.Stack] {
+func (d *Refs) stack(i int32) r.Stack {
 	if i <= 0 || int(i) >= len(d.stacks) {
-		return dagr.Opt[r.Stack]{}
+		return r.Stack{}
 	}
 	if d.stacks[i] == (r.Stack{}) {
 		li := d.dc.StackTable().At(int(i)).LocationIndices()
@@ -218,9 +249,9 @@ func (d *Refs) stack(i int32) dagr.Opt[r.Stack] {
 		for j := 0; j < li.Len(); j++ {
 			d.sLocs = append(d.sLocs, d.location(li.At(j)))
 		}
-		d.stacks[i] = d.w.PutStack(r.StackFields{Locations: someSlice(d.sLocs)})
+		d.stacks[i] = d.w.PutStack(r.StackFields{Locations: orNil(d.sLocs)})
 	}
-	return dagr.Some(d.stacks[i])
+	return d.stacks[i]
 }
 
 func (d *Refs) location(i int32) r.Location {
@@ -240,16 +271,16 @@ func (d *Refs) location(i int32) r.Location {
 			d.sLines = append(d.sLines, d.w.PutLine(r.LineFields{
 				Function: d.function(ln.FunctionIndex()), Line: some(ln.Line()), Column: some(ln.Column())}))
 		}
-		f.Lines = someSlice(d.sLines)
+		f.Lines = orNil(d.sLines)
 		f.Attributes = d.attrList(l.AttributeIndices())
 	}
 	d.locs[i] = d.w.PutLocation(f)
 	return d.locs[i]
 }
 
-func (d *Refs) function(i int32) dagr.Opt[r.Function] {
+func (d *Refs) function(i int32) r.Function {
 	if i <= 0 || int(i) >= len(d.fns) {
-		return dagr.Opt[r.Function]{}
+		return r.Function{}
 	}
 	if d.fns[i] == (r.Function{}) {
 		f := d.dc.FunctionTable().At(int(i))
@@ -257,12 +288,12 @@ func (d *Refs) function(i int32) dagr.Opt[r.Function] {
 			SystemName: d.s(f.SystemNameStrindex()), Filename: d.s(f.FilenameStrindex()),
 			StartLine: some(f.StartLine())})
 	}
-	return dagr.Some(d.fns[i])
+	return d.fns[i]
 }
 
-func (d *Refs) mapping(i int32) dagr.Opt[r.Mapping] {
+func (d *Refs) mapping(i int32) r.Mapping {
 	if i <= 0 || int(i) >= len(d.maps) {
-		return dagr.Opt[r.Mapping]{}
+		return r.Mapping{}
 	}
 	if d.maps[i] == (r.Mapping{}) {
 		m := d.dc.MappingTable().At(int(i))
@@ -270,25 +301,25 @@ func (d *Refs) mapping(i int32) dagr.Opt[r.Mapping] {
 			MemoryLimit: some(m.MemoryLimit()), FileOffset: some(m.FileOffset()),
 			Filename: d.s(m.FilenameStrindex()), Attributes: d.attrList(m.AttributeIndices())})
 	}
-	return dagr.Some(d.maps[i])
+	return d.maps[i]
 }
 
-func (d *Refs) link(i int32) dagr.Opt[r.Link] {
+func (d *Refs) link(i int32) r.Link {
 	if i <= 0 || int(i) >= len(d.links) {
-		return dagr.Opt[r.Link]{}
+		return r.Link{}
 	}
 	if d.links[i] == (r.Link{}) {
 		l := d.dc.LinkTable().At(int(i))
 		var f r.LinkFields
 		if id := l.TraceID(); !id.IsEmpty() {
-			f.TraceID = dagr.Some(id[:])
+			f.TraceID = id[:]
 		}
 		if id := l.SpanID(); !id.IsEmpty() {
-			f.SpanID = dagr.Some(id[:])
+			f.SpanID = id[:]
 		}
 		d.links[i] = d.w.PutLink(f)
 	}
-	return dagr.Some(d.links[i])
+	return d.links[i]
 }
 
 func (d *Refs) attr(i int32) r.KeyValueAndUnit {
