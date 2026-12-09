@@ -4,18 +4,22 @@
 #   ./regen.sh            # regenerate
 #   ./regen.sh check      # diff schema.py against the committed receipt, generate nothing
 #
-# The Dagr toolchain is not on PyPI; point DAGR_REPO at a checkout of it.
+# Runs a Dagr checkout at DAGR_REPO (default ~/dev/RethinkingDagr) when there is one, else the
+# installed tool: pip install 'dagr-cli>=2026.12.0'.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 DAGR_REPO="${DAGR_REPO:-$HOME/dev/RethinkingDagr}"
-if [ ! -d "$DAGR_REPO/dagr" ]; then
-  echo "regen: no Dagr checkout at $DAGR_REPO — set DAGR_REPO=/path/to/dagr" >&2
+cmd="${1:-build}"
+if [ -d "$DAGR_REPO/dagr" ]; then
+  PYTHONPATH="$DAGR_REPO" python3 -m dagr.cli "$cmd"
+elif command -v dagr >/dev/null; then
+  dagr "$cmd"
+else
+  echo "regen: no Dagr checkout at $DAGR_REPO and no dagr on the PATH —" \
+       "pip install 'dagr-cli>=2026.12.0' or set DAGR_REPO=/path/to/dagr" >&2
   exit 1
 fi
-
-cmd="${1:-build}"
-PYTHONPATH="$DAGR_REPO" python3 -m dagr.cli "$cmd"
 
 if [ "$cmd" = "build" ]; then
   ( cd go && gofmt -l . | grep -v '^gen/' || true )

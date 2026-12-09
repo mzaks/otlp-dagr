@@ -7,8 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # every run covers both IPC body encodings: uncompressed, then zstd
 if [ -z "${DAGR2OTAP_ZSTD+x}" ]; then
-  DAGR2OTAP_ZSTD=0 "$0" "$@"
-  DAGR2OTAP_ZSTD=1 "$0" "$@"
+  # after the cd, "$0" may be a path relative to where the script was started
+  DAGR2OTAP_ZSTD=0 "./$(basename "$0")" "$@"
+  DAGR2OTAP_ZSTD=1 "./$(basename "$0")" "$@"
   exit 0
 fi
 export DAGR2OTAP_ZSTD
