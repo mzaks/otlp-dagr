@@ -21,6 +21,7 @@ import (
 	"fmt"
 
 	"otlpgen/dagr"
+	"otlpgen/otlpcommon"
 	g "otlpgen/otlptraces"
 	"otlpgen/spanlog"
 
@@ -69,7 +70,25 @@ type Query struct {
 	Validate bool
 
 	scratch []g.SpanAccessor
+	owners  []owner // of the batch being walked
 	stats   Stats
+}
+
+// owner is one ResourceSpans of a batch and the index its spans end at.
+type owner struct {
+	rs  g.ResourceSpansAccessor
+	end int
+}
+
+// Resource is the producer of sp. It may only be asked inside the walk's callback, while sp's
+// batch is the open one.
+func (q *Query) Resource(sp Span) (otlpcommon.ResourceAccessor, bool) {
+	for _, o := range q.owners {
+		if sp.Index < o.end {
+			return o.rs.Resource()
+		}
+	}
+	return otlpcommon.ResourceAccessor{}, false
 }
 
 // Open reads the spool at path.
@@ -100,7 +119,7 @@ func (q *Query) LastSpans(n int, fn func(Span) bool) error {
 	return q.walkBack(Window{MaxSpans: n}, fn)
 }
 
-// Window bounds how far back a walk reaches. A zero Window is the whole spool; when both
+// Window bounds how far back a walk reaches. A zero Window is the whole spool; when several
 // limits are set, whichever binds first ends the walk.
 //
 // This is the "buffer" a tail sampler works over, and the point is that it is a window
@@ -110,6 +129,7 @@ func (q *Query) LastSpans(n int, fn func(Span) bool) error {
 type Window struct {
 	MaxBatches int
 	MaxSpans   int
+	Since      uint64 // stop at the first batch received before this (unix nanoseconds)
 }
 
 // ScanWindow is Scan bounded by w.
@@ -145,7 +165,7 @@ func (q *Query) walkBack(w Window, fn func(Span) bool) error {
 	var walkErr error
 
 	err := q.r.Reverse(func(b spool.Batch) bool {
-		if w.MaxBatches > 0 && batchIdx >= w.MaxBatches {
+		if (w.MaxBatches > 0 && batchIdx >= w.MaxBatches) || b.ReceivedUnixNano < w.Since {
 			return false
 		}
 		q.stats.RecordsWalked++
@@ -194,6 +214,7 @@ func (q *Query) fill(record []byte) (out []g.SpanAccessor, err error) {
 			}
 		}()
 	}
+	record = record[:len(record):len(record)] // nothing in it may reach into the next record
 	a := spanlog.NewBatchAccessor(record, 0)
 	if q.Validate {
 		for rs := range a.ResourceSpansAll() {
@@ -202,13 +223,14 @@ func (q *Query) fill(record []byte) (out []g.SpanAccessor, err error) {
 			}
 		}
 	}
-	out = q.scratch[:0]
+	out, q.owners = q.scratch[:0], q.owners[:0]
 	for rs := range a.ResourceSpansAll() {
 		for ss := range rs.ScopeSpansAll() {
 			for sp := range ss.SpansAll() {
 				out = append(out, sp)
 			}
 		}
+		q.owners = append(q.owners, owner{rs, len(out)})
 	}
 	q.scratch = out
 	return out, nil

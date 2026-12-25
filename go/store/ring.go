@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"otlpdagr/spool"
 )
@@ -19,10 +20,17 @@ import (
 //
 // The alternative — segment files with a directory of them — buys nothing here. It
 // exists in log systems because their readers cannot start from the end.
+//
+// A failed append (a full disk) may leave part of a record behind, and anything written
+// after it would be unreadable. The ring then closes the spool and, on an append at least
+// Retry later, reopens it, which cuts the torn tail off.
 type Ring struct {
-	path string
-	opt  RingOptions
-	w    *spool.Writer
+	path  string
+	hdr   spool.Header
+	opt   RingOptions
+	w     *spool.Writer // nil after a failure, until the spool is reopened
+	err   error         // the last failure
+	retry time.Time     // no reopening, and no further compaction, before this
 
 	compactions int
 	dropped     int64
@@ -37,6 +45,14 @@ type RingOptions struct {
 	// result is the largest set of newest records that fits.
 	MaxBytes int64
 
+	// KeepBytes is the size compaction goes back to; 0 means MaxBytes. A ring that is
+	// written to forever wants it well below MaxBytes (half, say): compacting back to
+	// the trigger itself makes every following append compact again.
+	KeepBytes int64
+
+	// Retry is how long a failed spool is left alone (recovering it reads the file).
+	Retry time.Duration
+
 	// MaxBatches caps the number of records kept.
 	MaxBatches int
 
@@ -44,31 +60,76 @@ type RingOptions struct {
 	Sync bool
 }
 
-// OpenRing opens or creates the ring at path, recovering a torn tail if the last process
-// was killed mid-write.
+// OpenRing opens or creates the traces ring at path, recovering a torn tail if the last
+// process was killed mid-write.
 func OpenRing(path string, opt RingOptions) (*Ring, spool.Recovery, error) {
-	w, rec, err := spool.Resume(path, spool.Traces)
+	return OpenRingWith(path, spool.NewHeader(spool.Traces, ""), opt)
+}
+
+// OpenRingWith is OpenRing for any signal; a new spool is created under h.
+func OpenRingWith(path string, h spool.Header, opt RingOptions) (*Ring, spool.Recovery, error) {
+	r := &Ring{path: path, hdr: h, opt: opt}
+	rec, err := r.open()
 	if err != nil {
 		return nil, rec, err
 	}
-	return &Ring{path: path, opt: opt, w: w}, rec, nil
+	return r, rec, nil
 }
 
-// Append adds one batch — a SpanLog record's content, as pdatabridge.StreamBuilder's
-// AppendRecord builds it — and compacts if the ring is over budget.
+func (r *Ring) open() (spool.Recovery, error) {
+	w, rec, err := spool.ResumeWith(r.path, r.hdr)
+	if err != nil {
+		return rec, err
+	}
+	r.w = w
+	return rec, nil
+}
+
+// Append adds one batch — a record's content, as pdatabridge.StreamBuilder's AppendRecord
+// builds it — and compacts if the ring is over budget.
 func (r *Ring) Append(record []byte) error {
-	if err := r.w.AppendRecord(record); err != nil {
-		return err
+	return r.AppendWith(func(w *spool.Writer) error { return w.AppendRecord(record) })
+}
+
+// AppendWith is Append for a batch written from values: fn writes exactly one record.
+func (r *Ring) AppendWith(fn func(*spool.Writer) error) error {
+	if r.w == nil {
+		if time.Now().Before(r.retry) {
+			return r.err
+		}
+		if _, err := r.open(); err != nil {
+			return r.fail(err)
+		}
+	}
+	if err := fn(r.w); err != nil {
+		return r.fail(err)
 	}
 	if r.opt.Sync {
 		if err := r.w.Sync(); err != nil {
-			return err
+			return r.fail(err)
 		}
 	}
 	return r.compactIfNeeded()
 }
 
-func (r *Ring) Close() error { return r.w.Close() }
+// fail closes the spool until Append may reopen it.
+func (r *Ring) fail(err error) error {
+	if r.w != nil {
+		r.w.Close()
+	}
+	r.w, r.err, r.retry = nil, err, time.Now().Add(r.opt.Retry)
+	return err
+}
+
+// Err is the last failure, or nil.
+func (r *Ring) Err() error { return r.err }
+
+func (r *Ring) Close() error {
+	if r.w == nil {
+		return r.err
+	}
+	return r.w.Close()
+}
 
 // Compactions and Dropped report what retention has actually done.
 func (r *Ring) Compactions() int { return r.compactions }
@@ -92,14 +153,25 @@ func (r *Ring) compactIfNeeded() error {
 		return err
 	}
 	if r.opt.MaxBytes > 0 && st.Size() > r.opt.MaxBytes {
-		return r.Compact()
+		if time.Now().Before(r.retry) {
+			return nil // the last compaction failed a moment ago; the batch itself is stored
+		}
+		// the batch is stored either way: a compaction that fails (no room for the copy)
+		// is remembered in Err and tried again later
+		if err := r.Compact(); err != nil {
+			r.fail(err)
+			if _, err := r.open(); err != nil { // nothing is wrong with the spool itself
+				r.fail(err)
+			}
+		}
+		return nil
 	}
 	if r.opt.MaxBatches <= 0 {
 		return nil
 	}
 	// Counting records needs the reverse walk, but only as far as the cap plus one —
 	// the moment one more record than the budget has been seen, the answer is known.
-	rd, err := spool.Open(r.path, spool.Traces)
+	rd, err := spool.Open(r.path, r.hdr.Signal)
 	if err != nil {
 		return err
 	}
@@ -126,9 +198,14 @@ func (r *Ring) Compact() error {
 	if err := r.w.Close(); err != nil {
 		return err
 	}
-	rd, err := spool.Open(r.path, spool.Traces)
+	rd, done, err := openMapped(r.path, r.hdr.Signal)
 	if err != nil {
 		return err
+	}
+	defer done()
+	maxBytes := r.opt.MaxBytes
+	if k := r.opt.KeepBytes; k > 0 && (maxBytes <= 0 || k < maxBytes) {
+		maxBytes = k
 	}
 	before := int64(len(rd.Bytes()))
 
@@ -138,7 +215,7 @@ func (r *Ring) Compact() error {
 	if err := rd.Reverse(func(b spool.Batch) bool {
 		walked++
 		size := int64(b.Range.End - b.Range.Start)
-		if r.opt.MaxBytes > 0 && bytes+size > r.opt.MaxBytes && len(keep) > 0 {
+		if maxBytes > 0 && bytes+size > maxBytes && len(keep) > 0 {
 			return false
 		}
 		if r.opt.MaxBatches > 0 && len(keep) >= r.opt.MaxBatches {
@@ -188,7 +265,7 @@ func (r *Ring) Compact() error {
 
 	// Reopen for appending. The spool on disk is already framed, so this is the same
 	// resume path a restart takes.
-	nw, _, err := spool.Resume(r.path, spool.Traces)
+	nw, _, err := spool.ResumeWith(r.path, r.hdr)
 	if err != nil {
 		return err
 	}

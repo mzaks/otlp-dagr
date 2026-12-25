@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/binary"
 	"fmt"
 	"unsafe"
 
@@ -101,6 +102,12 @@ type Decisions struct {
 // ones that have gone quiet. `now` is the clock in nanoseconds; pass the newest end
 // timestamp in the spool to decide against the data's own clock rather than the wall's.
 func (s *Sampler) Decide(q *Query, now uint64) (*Decisions, error) {
+	return s.DecideAll(now, q)
+}
+
+// DecideAll is Decide over several spools at once: a trace that crosses services has its
+// spans in more than one, and is one trace with one duration.
+func (s *Sampler) DecideAll(now uint64, qs ...*Query) (*Decisions, error) {
 	s.sums = s.sums[:0]
 	if s.index == nil {
 		s.index = map[[16]byte]int{}
@@ -108,7 +115,9 @@ func (s *Sampler) Decide(q *Query, now uint64) (*Decisions, error) {
 		clear(s.index)
 	}
 
-	err := q.ScanWindow(s.Window, func(sp Span) bool {
+	d := &Decisions{keep: map[[16]byte]struct{}{}}
+	base := 0 // numbers the batches of all spools apart
+	fold := func(sp Span) bool {
 		id, ok := sp.Acc.TraceID()
 		if !ok || len(id) != 16 {
 			return true
@@ -124,9 +133,9 @@ func (s *Sampler) Decide(q *Query, now uint64) (*Decisions, error) {
 		sum := &s.sums[at]
 
 		sum.Spans++
-		if sp.Batch != sum.lastBatch {
+		if b := base + sp.Batch; b != sum.lastBatch {
 			sum.Batches++
-			sum.lastBatch = sp.Batch
+			sum.lastBatch = b
 		}
 		if v, ok := sp.Acc.StartTimeUnixNano(); ok && v < sum.FirstNano {
 			sum.FirstNano = v
@@ -140,13 +149,18 @@ func (s *Sampler) Decide(q *Query, now uint64) (*Decisions, error) {
 			}
 		}
 		return true
-	})
-	if err != nil {
-		return nil, err
 	}
-
-	d := &Decisions{keep: map[[16]byte]struct{}{}}
-	d.Stats.Scan = q.Stats()
+	for _, q := range qs {
+		if err := q.ScanWindow(s.Window, fold); err != nil {
+			return nil, err
+		}
+		st := q.Stats()
+		d.Stats.Scan.RecordsWalked += st.RecordsWalked
+		d.Stats.Scan.BatchesOpened += st.BatchesOpened
+		d.Stats.Scan.SpansExamined += st.SpansExamined
+		d.Stats.Scan.SpansBuffered += st.SpansBuffered
+		base += st.RecordsWalked
+	}
 	d.Stats.SpansExamined = d.Stats.Scan.SpansExamined
 	d.Stats.Traces = len(s.sums)
 	d.Stats.HeldBytes = len(s.sums) * int(unsafe.Sizeof(Summary{}))
@@ -216,6 +230,12 @@ func SampleErrors(s Summary) bool { return s.HasError() }
 // SampleSlowerThan keeps traces whose observed duration exceeds d nanoseconds.
 func SampleSlowerThan(d uint64) Policy {
 	return func(s Summary) bool { return s.DurationNanos() > d }
+}
+
+// SampleShare keeps one trace in n. It is decided from the trace ID, so everyone who sees a
+// trace decides alike.
+func SampleShare(n uint64) Policy {
+	return func(s Summary) bool { return n > 0 && binary.BigEndian.Uint64(s.ID[8:])%n == 0 }
 }
 
 // SampleAny keeps a trace matching any of the given policies.

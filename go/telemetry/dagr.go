@@ -5,6 +5,7 @@ import (
 
 	cb "otlpdagr/commonbridge"
 	"otlpdagr/spool"
+	"otlpdagr/store"
 	"otlpgen/dagr"
 	cd "otlpgen/otlpcommondirect"
 	d "otlpgen/otlptracesdirect"
@@ -137,57 +138,32 @@ func (w *Encoder) span(s *Span) d.Span {
 	return out
 }
 
-// SpoolExporter appends each batch to a SpanLog spool as one record.
+// SpoolExporter appends each batch to a SpanLog spool as one record. A failed write is
+// recovered by the ring underneath: the spool is reopened, its torn tail cut off, before the
+// next batch goes in.
 type SpoolExporter struct {
-	path   string
-	hdr    spool.Header
-	w      *spool.Writer // nil after a failed append, until the spool is recovered
-	retry  time.Time
-	enc    *Encoder
-	buf    []byte
-	closed error
+	r   *store.Ring
+	enc *Encoder
+	buf []byte
 }
-
-// retryAfter is how long a failed spool is left alone: recovering it reads the file.
-var retryAfter = time.Second
 
 // NewSpoolExporter creates the spool at path, or goes on with an existing one after
-// recovering its tail.
-func NewSpoolExporter(path string, res Resource) (*SpoolExporter, error) {
-	e := &SpoolExporter{path: path, hdr: spool.NewHeader(spool.Traces, res.Instance), enc: NewEncoder(res)}
-	return e, e.open()
-}
-
-func (e *SpoolExporter) open() (err error) {
-	e.w, _, err = spool.ResumeWith(e.path, e.hdr)
-	return err
-}
-
-// Export appends one record. A failed append (a full disk) may leave part of the record
-// behind, and anything written after it would be unreadable: the spool is reopened, its torn
-// tail cut off, before the next batch goes in.
-func (e *SpoolExporter) Export(spans []Span) error {
-	if e.w == nil {
-		if time.Now().Before(e.retry) {
-			return e.closed
-		}
-		if err := e.open(); err != nil {
-			e.w, e.closed, e.retry = nil, err, time.Now().Add(retryAfter)
-			return err
-		}
-	}
-	e.buf = e.enc.AppendRecord(e.buf[:0], uint64(time.Now().UnixNano()), spans)
-	err := e.w.AppendRecord(e.buf)
+// recovering its tail. Past maxBytes the oldest batches are dropped (0: never).
+func NewSpoolExporter(path string, res Resource, maxBytes int64) (*SpoolExporter, error) {
+	r, _, err := store.OpenRingWith(path, spool.NewHeader(spool.Traces, res.Instance), ringOptions(maxBytes))
 	if err != nil {
-		e.w.Close()
-		e.w, e.closed, e.retry = nil, err, time.Now().Add(retryAfter)
+		return nil, err
 	}
-	return err
+	return &SpoolExporter{r: r, enc: NewEncoder(res)}, nil
 }
 
-func (e *SpoolExporter) Close() error {
-	if e.w == nil {
-		return e.closed
-	}
-	return e.w.Close()
+func ringOptions(maxBytes int64) store.RingOptions {
+	return store.RingOptions{MaxBytes: maxBytes, KeepBytes: maxBytes / 2, Retry: time.Second}
 }
+
+func (e *SpoolExporter) Export(spans []Span) error {
+	e.buf = e.enc.AppendRecord(e.buf[:0], uint64(time.Now().UnixNano()), spans)
+	return e.r.Append(e.buf)
+}
+
+func (e *SpoolExporter) Close() error { return e.r.Close() }

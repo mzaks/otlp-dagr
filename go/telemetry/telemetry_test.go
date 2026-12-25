@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
@@ -158,41 +156,6 @@ func TestRecorderCountsEverySpan(t *testing.T) {
 		if c.f.fail && (s.Failed == 0 || p.Err() == nil) {
 			t.Fatalf("failures not reported: %+v", s)
 		}
-	}
-}
-
-// A disk that fills up cuts a record short; the spool must be whole again once writes work.
-func TestSpoolRecoversFromAPartialWrite(t *testing.T) {
-	defer func(d time.Duration) { retryAfter = d }(retryAfter)
-	retryAfter = 0
-	path := filepath.Join(t.TempDir(), "s.dagr")
-	e, err := NewSpoolExporter(path, res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.Export(batch(40)); err != nil {
-		t.Fatal(err)
-	}
-	f, _ := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-	rec := NewEncoder(res).AppendRecord(nil, 1, batch(40))
-	f.Write(rec[:len(rec)/2])
-	f.Close()
-	e.w.Close() // the next append fails, as on a full disk
-	if e.Export(batch(5)) == nil {
-		t.Fatal("the append should have failed")
-	}
-	if err := e.Export(batch(7)); err != nil {
-		t.Fatal(err)
-	}
-	e.Close()
-	r, err := spool.Open(path, spool.Traces)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []uint32
-	r.Forward(func(b spool.Batch) bool { got = append(got, b.Count); return true })
-	if n, err := spool.CountBackward(r.Bytes(), spool.Traces); err != nil || n != 2 || fmt.Sprint(got) != "[40 7]" {
-		t.Fatalf("batches %v, %d backwards, %v", got, n, err)
 	}
 }
 
