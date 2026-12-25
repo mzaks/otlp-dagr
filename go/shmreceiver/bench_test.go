@@ -26,6 +26,7 @@ import (
 	"otlpdagr/shm"
 	"otlpdagr/shmdirect"
 	"otlpdagr/shmexporter"
+	"otlpdagr/shmpoll"
 )
 
 // load500 is cmd/shmbench's load: 20 counters, 10 gauges, 20 histograms x 10 attribute
@@ -187,7 +188,7 @@ func BenchmarkIngestDirectOverlay(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				OverlayValues(s, copies, 1)
+				shmpoll.OverlayValues(s, copies, 1)
 			}
 		})
 	}

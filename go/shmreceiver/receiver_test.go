@@ -193,8 +193,7 @@ func newReceiver(dir string) (*shmReceiver, *consumertest.MetricsSink) {
 	sink := new(consumertest.MetricsSink)
 	cfg := createDefaultConfig().(*Config)
 	cfg.Directory = dir
-	return &shmReceiver{cfg: cfg, log: zap.NewNop(), next: sink, open: map[string]*region{},
-		snap: make([]byte, mr.ByteSize)}, sink
+	return &shmReceiver{cfg: cfg, log: zap.NewNop(), next: sink, poller: newPoller(cfg, zap.NewNop())}, sink
 }
 
 // The receiver forwards a region once per export, and lets go of a region whose file is
@@ -220,7 +219,7 @@ func TestReceiverForwardsEachExportOnce(t *testing.T) {
 	}
 	a.mp.Shutdown(context.Background())
 	r.Poll(context.Background())
-	if len(r.open) != 0 {
+	if r.poller.Open() != 0 {
 		t.Fatal("a removed region stays mapped")
 	}
 }

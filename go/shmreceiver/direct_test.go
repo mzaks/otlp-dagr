@@ -275,11 +275,11 @@ func TestDirectCopiesForeignHeader(t *testing.T) {
 	}
 	r, _ := newReceiver(dir)
 	defer r.Shutdown(context.Background())
-	reg, err := r.attach(path)
-	if err != nil {
-		t.Fatal(err)
+	r.Poll(context.Background())
+	if r.poller.Open() != 1 {
+		t.Fatal("the descriptor region was not mapped")
 	}
-	if reg.vals != nil {
+	if r.poller.Direct(path) {
 		t.Fatal("the receiver took a foreign values file")
 	}
 }

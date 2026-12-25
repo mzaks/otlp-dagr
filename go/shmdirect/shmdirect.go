@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"runtime"
 	"sort"
 	"sync"
@@ -134,6 +135,7 @@ type Attr struct {
 // Provider owns an app's two regions.
 type Provider struct {
 	mu     sync.Mutex // registration: the descriptor region has one writer
+	path   string
 	desc   *shm.Region
 	vals   *shm.Mapping
 	values []mv.Values // the per-core copies
@@ -184,13 +186,32 @@ func NewProviderWith(path, service string, o Options, resource ...Attr) (*Provid
 	}
 	w.SetStartUnixNano(uint64(time.Now().UnixNano()))
 	desc.EndWrite()
-	return &Provider{desc: desc, vals: vals, values: values}, nil
+	return &Provider{path: path, desc: desc, vals: vals, values: values}, nil
 }
 
 // Shards is the number of per-core copies of the values region.
 func (p *Provider) Shards() int { return len(p.values) }
 
-// Shutdown removes both regions: a collector stops seeing the app.
+// FinalSuffix marks the regions of an app that has stopped (Retire).
+const FinalSuffix = ".final"
+
+// Retire ends the app's metrics without losing the recordings since the reader's last poll:
+// the regions are renamed, and a reader (package shmpoll) takes them once more and removes
+// them. Nothing may be recorded after it. With no reader running the files wait for one; the
+// app's next Retire replaces them.
+func (p *Provider) Retire() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	err := errors.Join(p.vals.Close(), p.desc.Close())
+	// the descriptors first: a reader takes a final region only when it has its values too
+	final := p.path + FinalSuffix
+	os.Remove(final)
+	os.Remove(final + ".values")
+	return errors.Join(err, os.Rename(p.path, final), os.Rename(p.path+".values", final+".values"))
+}
+
+// Shutdown removes both regions: a collector stops seeing the app. What was recorded since its
+// last poll is lost; see Retire.
 func (p *Provider) Shutdown() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
