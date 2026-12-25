@@ -13,3 +13,6 @@ cpp/build/
 java/gen/
 java/build/
 java/lib/
+
+web/gen/
+web/node_modules/

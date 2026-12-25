@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>dagrobs</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>dagrobs</h1>
+  <p id="state" role="status">Loading</p>
+  <label>Newest <select id="window">
+    <option value="1">1 MB</option><option value="4" selected>4 MB</option><option value="16">16 MB</option><option value="32">32 MB</option>
+  </select> of each file</label>
+  <label class="check"><input type="checkbox" id="live" checked> Live</label>
+</header>
+<p id="error" role="alert" hidden></p>
+<main>
+<section aria-labelledby="h-metrics">
+  <div class="head"><h2 id="h-metrics">Metrics</h2><ul id="services" class="legend"></ul><span class="fill"></span>
+    <input type="search" id="mfilter" placeholder="Filter by name" aria-label="Filter metrics by name"><button id="more" aria-expanded="false">Show all</button></div>
+  <div id="charts"></div>
+  <details><summary>Latest value of every stream</summary><div class="scroll"><table id="streams"><thead><tr><th>Service<th>Metric<th>Stream<th class="n">Now<th>Unit</tr></thead><tbody></tbody></table></div></details>
+</section>
+<section aria-labelledby="h-traces">
+  <div class="head"><h2 id="h-traces">Traces</h2>
+    <div class="seg" role="group" aria-label="Order"><button id="newest" aria-pressed="false">Newest</button><button id="slowest" aria-pressed="true">Slowest</button></div><span class="fill"></span>
+    <input type="search" id="tfilter" placeholder="Name, attribute or trace ID" aria-label="Filter traces"></div>
+  <div class="split"><div><p id="tcount" class="note"></p><div class="scroll list"><table id="traces"><thead><tr><th>Start<th>Trace<th class="n">Spans<th class="n">Took</tr></thead><tbody></tbody></table></div></div>
+  <div id="trace" tabindex="-1"></div></div>
+</section>
+<section aria-labelledby="h-cpu">
+  <div class="head"><h2 id="h-cpu">CPU</h2>
+    <label>Service <select id="fservice"></select></label><label>Stage <select id="fstage"></select></label>
+    <label>Last <select id="fmins"><option value="5">5 min</option><option value="60" selected>hour</option><option value="1440">day</option><option value="525600">of all</option></select></label>
+    <span class="fill"></span><ul class="legend"><li><i class="rt"></i>Go runtime<li><i class="sys"></i>System calls<li><i class="app"></i>Program and libraries</ul></div>
+  <p id="fnote" class="note"></p>
+  <div id="flame"></div>
+</section>
+<section aria-labelledby="h-logs">
+  <div class="head"><h2 id="h-logs">Logs</h2><span class="fill"></span><input type="search" id="lfilter" placeholder="Event, text or trace ID" aria-label="Filter logs"></div>
+  <div class="scroll list"><table id="logs"><thead><tr><th>Time<th>Level<th>Service<th>Event<th>Text<th>Trace</tr></thead><tbody></tbody></table></div>
+</section>
+<section aria-labelledby="h-files">
+  <div class="head"><h2 id="h-files">Files</h2></div>
+  <div class="scroll"><table id="files"><thead><tr><th>File<th class="n">Items<th class="n">Batches<th class="n">Size<th class="n">Bytes an item</tr></thead><tbody></tbody></table></div>
+</section>
+</main>
+<div id="tip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

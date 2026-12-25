@@ -36,7 +36,8 @@ go/                see go/README.md
   ingest/          the network receiver: a posted graph becomes a spool record, checked and copied, not decoded
   shmpoll/         reads the shared-memory regions in a directory (receiver and dagrobs)
   regionlog/       a region snapshot -> one MetricLog batch, without pdata
-  cmd/dagrobs/     the Dagr-native backend: polls regions, receives posts, keeps slow and failed traces, answers queries
+  cmd/dagrobs/     the Dagr-native backend: polls regions, receives posts, keeps slow and failed traces, answers queries, serves a page over them (`/`)
+  ../web/          that page: TypeScript over the generated readers; `web/build.sh` puts it into cmd/dagrobs/page
   cmd/otlpdagrctl/ the round-trip harness (send / spool / verify / shmcheck)
   cmd/shmdemo/     an SDK app exporting into a region (round trip, phase C)
   cmd/shmbench/    the same load over shm / OTLP/gRPC / Prometheus (samehost.sh)

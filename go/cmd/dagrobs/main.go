@@ -22,6 +22,8 @@
 //	/flame?service=S&mins=N[&stage=T]  their flame graph, merged, of one stage if asked
 //	/pprof?service=S&mins=N  the same merged, for go tool pprof
 //	/stats                   what is stored
+//	/spool?file=F&last=N     the bytes of a spool's tail, for a reader that decodes them itself
+//	/                        a page over all of these; it reads the spools' own bytes
 //
 // There is no login: listen on localhost, or on a network where every sender is trusted.
 //
@@ -103,6 +105,8 @@ func main() {
 		mux.HandleFunc("/flame", s.flame)
 		mux.HandleFunc("/pprof", s.pprof)
 		mux.HandleFunc("/stats", s.stats)
+		mux.HandleFunc("/spool", s.chunk)
+		mux.Handle("/", page())
 		for _, h := range []struct {
 			path, name string
 			sig        spool.Signal

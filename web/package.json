@@ -1,0 +1,10 @@
+{
+  "name": "dagrobs-page",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "0.27.7",
+    "tsx": "4.21.0",
+    "typescript": "6.0.2"
+  }
+}
