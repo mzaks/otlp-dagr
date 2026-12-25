@@ -12,12 +12,14 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"otlpdagr/internal/fixture"
 	"otlpdagr/logbridge"
 	"otlpdagr/metricbridge"
 	"otlpdagr/pdatabridge"
+	"otlpdagr/profilebridge"
 	"otlpdagr/spool"
 	"otlpdagr/store"
 )
@@ -71,7 +73,19 @@ func cases() []testCase {
 				return pl(l), nil
 			}, func(b []byte) []byte { return pl(logbridge.FromRecord(b)) }}
 	}
+	profiles := func(name string, pd pprofile.Profiles) testCase {
+		pb := func(pd pprofile.Profiles) []byte { return must((&pprofile.ProtoMarshaler{}).MarshalProfiles(pd)) }
+		return testCase{name, spool.Profiles, profilebridge.ToBytes(pd), profilebridge.NewStreamBuilder().AppendRecord(nil, 77, pd),
+			func(b []byte) ([]byte, error) {
+				p, err := profilebridge.ToProfiles(b)
+				if err != nil {
+					return nil, err
+				}
+				return pb(p), nil
+			}, func(b []byte) []byte { return pb(profilebridge.FromRecord(b)) }}
+	}
 	return []testCase{
+		profiles("profiles wide", fixture.ProfilesWide()), profiles("profiles", fixture.ProfilesBatch(300, 60, 40)),
 		traces("traces wide", fixture.TracesWide()), traces("traces", fixture.TracesN(700)), traces("traces links", fixture.TracesWithLinks(5)),
 		metrics("metrics wide", fixture.MetricsWide()), metrics("metrics", fixture.MetricsBatch(20, 9)),
 		logs("logs wide", fixture.LogsWide()), logs("logs", fixture.LogsBatch(300)),
@@ -89,7 +103,7 @@ func TestRecordIsTheWritersRecord(t *testing.T) {
 }
 
 func TestOtherFramingsAndEmptyGraphs(t *testing.T) {
-	c := cases()[0]
+	c := cases()[2]
 	// the same root behind three unrelated bytes: an offset in the framing word
 	moved := append([]byte{3 << 2, 0xff, 0xff, 0xff}, c.graph[1:]...)
 	if got, _, err := Record(nil, c.sig, moved, 77); err != nil || !bytes.Equal(got, c.record) {
@@ -155,7 +169,7 @@ func TestHostileBytes(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	c := cases()[1]
+	c := cases()[3]
 	path := filepath.Join(t.TempDir(), "r.dagr")
 	ring, _, err := store.OpenRingWith(path, spool.NewHeader(spool.Traces, "r"), store.RingOptions{})
 	if err != nil {
@@ -206,7 +220,7 @@ func TestHandler(t *testing.T) {
 }
 
 func BenchmarkRecord(b *testing.B) {
-	c := cases()[1]
+	c := cases()[3]
 	var buf []byte
 	b.ReportAllocs()
 	b.SetBytes(int64(len(c.graph)))

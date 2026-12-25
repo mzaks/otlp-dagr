@@ -31,6 +31,8 @@ go/                see go/README.md
   shmreceiver/     dagrshmreceiver — reads the regions in a directory
   shmdirect/       direct instruments: atomic adds into a values region, no SDK
   telemetry/       spans and logs recorded straight to Dagr: no SDK, no pdata, never blocks (spec/53)
+  pprofbridge/     pprof <-> OtlpProfiles, no pdata
+  profilemerge/    a window of profiles folded into one, and its flame graphs (spec/53 §8.3)
   ingest/          the network receiver: a posted graph becomes a spool record, checked and copied, not decoded
   shmpoll/         reads the shared-memory regions in a directory (receiver and dagrobs)
   regionlog/       a region snapshot -> one MetricLog batch, without pdata

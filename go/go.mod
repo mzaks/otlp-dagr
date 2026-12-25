@@ -5,6 +5,7 @@ go 1.26.0
 replace otlpgen => ./gen
 
 require (
+	github.com/google/pprof v0.0.0-20260709232956-b9395ee17fa0
 	github.com/prometheus/client_golang v1.24.1
 	go.opentelemetry.io/collector/component v1.67.0
 	go.opentelemetry.io/collector/component/componenttest v0.161.0

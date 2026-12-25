@@ -5,9 +5,10 @@
 //	*.dagrshm      apps' metrics regions, polled every -interval into metrics.dagr
 //	*.traces.dagr  the spools apps append their spans to, read in place
 //	*.logs.dagr    and their logs
+//	*.profiles.dagr and their CPU profiles
 //
-// An app on another machine posts its batches instead (package ingest): /v1/traces, /v1/logs and
-// /v1/metrics append to received.{traces,logs,metrics}.dagr. Spools are rings: past -budget the
+// An app on another machine posts its batches instead (package ingest): /v1/traces, /v1/logs,
+// /v1/metrics and /v1development/profiles append to received.{traces,logs,metrics,profiles}.dagr. Spools are rings: past -budget the
 // oldest batches go. The traces worth keeping (an error, slower than -keep-slow from the first
 // service to the last, one in -keep-share) are copied to kept.traces.dagr first.
 //
@@ -17,6 +18,9 @@
 //	/trace?id=HEX            one trace across every service, in order of time
 //	/slow?ms=N               the traces longer than N ms among the newest -window spans
 //	/logs?last=N[&trace=HEX] the newest N logs, of one trace if asked
+//	/profiles?mins=N         the CPU profiles of the last N minutes, with the time each stage took
+//	/flame?service=S&mins=N[&stage=T]  their flame graph, merged, of one stage if asked
+//	/pprof?service=S&mins=N  the same merged, for go tool pprof
 //	/stats                   what is stored
 //
 // There is no login: listen on localhost, or on a network where every sender is trusted.
@@ -95,12 +99,15 @@ func main() {
 		mux.HandleFunc("/trace", s.trace)
 		mux.HandleFunc("/slow", s.slow)
 		mux.HandleFunc("/logs", s.logs)
+		mux.HandleFunc("/profiles", s.profiles)
+		mux.HandleFunc("/flame", s.flame)
+		mux.HandleFunc("/pprof", s.pprof)
 		mux.HandleFunc("/stats", s.stats)
 		for _, h := range []struct {
 			path, name string
 			sig        spool.Signal
 		}{{ingest.TracesPath, receivedTraces, spool.Traces}, {ingest.LogsPath, "received.logs.dagr", spool.Logs},
-			{ingest.MetricsPath, "received.metrics.dagr", spool.Metrics}} {
+			{ingest.MetricsPath, "received.metrics.dagr", spool.Metrics}, {ingest.ProfilesPath, "received.profiles.dagr", spool.Profiles}} {
 			ih := &ingest.Handler{Signal: h.sig, Ring: ring(h.name, h.sig)}
 			in = append(in, ih)
 			mux.Handle(h.path, ih)

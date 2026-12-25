@@ -1,5 +1,5 @@
 // Package ingest is the network side of a Dagr OTLP backend (Dagr spec/53 §3.2): a request's
-// body is a signal graph (OtlpTraces, OtlpMetrics, OtlpLogs), and it becomes a spool record
+// body is a signal graph (OtlpTraces, OtlpMetrics, OtlpLogs, OtlpProfiles), and it becomes a spool record
 // without being decoded. The array inside a record is byte for byte the one in the graph, so
 // the graph is validated once and the array copied behind the record's own two fields.
 package ingest
@@ -19,6 +19,7 @@ import (
 	"otlpgen/dagr"
 	gl "otlpgen/otlplogs"
 	gm "otlpgen/otlpmetrics"
+	gp "otlpgen/otlpprofiles"
 	gt "otlpgen/otlptraces"
 )
 
@@ -30,6 +31,8 @@ const (
 	TracesPath  = "/v1/traces"
 	MetricsPath = "/v1/metrics"
 	LogsPath    = "/v1/logs"
+
+	ProfilesPath = "/v1development/profiles" // OTLP's own path while the signal is in development
 )
 
 // MaxBody is the largest request taken.
@@ -38,7 +41,7 @@ const MaxBody = 16 << 20
 var ErrMalformed = errors.New("ingest: malformed graph")
 
 // Record validates body, a graph of the signal, and appends the spool record that holds its
-// batch to dst. items is the record's count (spans, data points, log records); with none,
+// batch to dst. items is the record's count (spans, data points, log records, samples); with none,
 // dst comes back as it was. It is safe on any bytes: what it accepts, the spool's readers
 // read without a panic.
 func Record(dst []byte, sig spool.Signal, body []byte, received uint64) (out []byte, items uint32, err error) {
@@ -47,20 +50,36 @@ func Record(dst []byte, sig spool.Signal, body []byte, received uint64) (out []b
 			out, items, err = dst, 0, fmt.Errorf("%w: %v", ErrMalformed, r)
 		}
 	}()
-	arr, err := batchArray(body)
+	arr, dict, err := batch(body)
 	if err != nil || arr == nil {
 		return dst, 0, err
 	}
-	// Validate the array where it will stand: as the last bytes of its buffer, so that no
-	// element can reach past the array into what followed it in the request.
+	if sig != spool.Profiles {
+		dict = nil // the other signals' graphs have no second field
+	}
+	// Validate what will be stored where it will stand: as the last bytes of its buffer, so that
+	// no element can reach past it into what followed it in the request.
 	graph := body
-	if head := graphHead(len(arr)); len(body) != len(head)+len(arr) || string(body[:len(head)]) != string(head) {
+	head, n := graphHead(len(arr), len(dict)), len(arr)
+	if dict != nil {
+		n += 1 + len(dict)
+	}
+	if len(body) != len(head)+n || string(body[:len(head)]) != string(head) {
 		graph = append(head, arr...) // another writer's framing, or fields we do not know
+		if dict != nil {
+			graph = append(append(graph, 3), dict...)
+		}
 	}
 	// clipped: Go checks a slice expression against the capacity, and a request body read by
 	// io.ReadAll has some to spare
 	if items, err = open(sig, graph[:len(graph):len(graph)]); err != nil || items == 0 {
 		return dst, 0, err
+	}
+	if dict != nil { // the array is not last then: check it alone too, or it could reach into the dictionary
+		alone := append(graphHead(len(arr), 0), arr...)
+		if _, err = open(sig, alone[:len(alone):len(alone)]); err != nil {
+			return dst, 0, err
+		}
 	}
 	var env [32]byte
 	e := append(env[:0], 1) // field 0, fixed: received
@@ -73,45 +92,55 @@ func Record(dst []byte, sig spool.Signal, body []byte, received uint64) (out []b
 		e = binary.LittleEndian.AppendUint32(e, items)
 	}
 	e = append(e, 5) // field 2, sized: the array
-	dst = binary.AppendUvarint(dst, uint64(len(e)+len(arr)))
-	return append(append(dst, e...), arr...), items, nil
+	dst = binary.AppendUvarint(dst, uint64(len(e)+n))
+	dst = append(append(dst, e...), arr...)
+	if dict != nil {
+		dst = append(append(dst, 7), dict...) // field 3, sized: a profile's dictionary
+	}
+	return dst, items, nil
 }
 
-// graphHead is what the generated builder writes before a root's only array of n bytes.
-func graphHead(n int) []byte {
+// graphHead is what the generated builder writes before a root's first field of n bytes, dict
+// bytes of a second one following it.
+func graphHead(n, dict int) []byte {
+	if dict > 0 {
+		n += 1 + dict
+	}
 	return append(binary.AppendUvarint([]byte{0}, uint64(1+n)), 1)
 }
 
-// batchArray is the root's field 0, its size prefix included; nil when it is absent.
-func batchArray(body []byte) ([]byte, error) {
+// batch is the root's field 0 and field 1, size prefixes included; nil when absent.
+func batch(body []byte) (arr, second []byte, err error) {
 	root, err := dagr.RootOffset(body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if root < 0 || root >= len(body) {
-		return nil, ErrMalformed
+		return nil, nil, ErrMalformed
 	}
 	node, ok := sized(body[root:])
 	if !ok {
-		return nil, ErrMalformed
+		return nil, nil, ErrMalformed
 	}
 	_, hb := binary.Uvarint(node)
 	fields := node[hb:]
-	if len(fields) == 0 {
-		return nil, nil
+	for want, out := range []*[]byte{&arr, &second} {
+		if len(fields) == 0 {
+			break
+		}
+		tag, tb := binary.Uvarint(fields)
+		if tb <= 0 {
+			return nil, nil, ErrMalformed
+		}
+		if tag>>1 != uint64(want) {
+			continue
+		}
+		if *out, ok = sized(fields[tb:]); !ok {
+			return nil, nil, ErrMalformed
+		}
+		fields = fields[tb+len(*out):]
 	}
-	tag, tb := binary.Uvarint(fields)
-	if tb <= 0 {
-		return nil, ErrMalformed
-	}
-	if tag>>1 != 0 {
-		return nil, nil
-	}
-	arr, ok := sized(fields[tb:])
-	if !ok {
-		return nil, ErrMalformed
-	}
-	return arr, nil
+	return arr, second, nil
 }
 
 // sized is the size-prefixed block b starts with, prefix included.
@@ -157,6 +186,19 @@ func open(sig spool.Signal, graph []byte) (n uint32, err error) {
 			for ss := range rs.ScopeMetricsAll() {
 				for m := range ss.MetricsAll() {
 					n += points(m)
+				}
+			}
+		}
+	case spool.Profiles:
+		root, err := gp.OpenOtlpProfiles(graph)
+		if err != nil {
+			return 0, err
+		}
+		for rs := range root.ResourceProfilesAll() {
+			for ss := range rs.ScopeProfilesAll() {
+				for p := range ss.ProfilesAll() {
+					k, _ := p.SamplesLen()
+					n += uint32(k)
 				}
 			}
 		}
