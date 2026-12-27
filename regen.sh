@@ -5,7 +5,7 @@
 #   ./regen.sh check      # diff schema.py against the committed receipt, generate nothing
 #
 # Runs a Dagr checkout at DAGR_REPO (default ~/dev/RethinkingDagr) when there is one, else the
-# installed tool: pip install 'dagr-cli>=2026.12.0'.
+# installed tool: pip install 'dagr-cli>=2026.12.2'.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -17,7 +17,7 @@ elif command -v dagr >/dev/null; then
   dagr "$cmd"
 else
   echo "regen: no Dagr checkout at $DAGR_REPO and no dagr on the PATH —" \
-       "pip install 'dagr-cli>=2026.12.0' or set DAGR_REPO=/path/to/dagr" >&2
+       "pip install 'dagr-cli>=2026.12.2' or set DAGR_REPO=/path/to/dagr" >&2
   exit 1
 fi
 

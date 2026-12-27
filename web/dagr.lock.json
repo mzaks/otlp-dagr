@@ -2815,9 +2815,9 @@
   },
   "provenance": {
     "command": "dagr build",
-    "generated_at": "2026-12-25T16:38:24.960822+00:00",
+    "generated_at": "2026-12-27T07:29:32.009168+00:00",
     "host": null,
-    "tool_version": "dagr 2026.12.1"
+    "tool_version": "dagr 2026.12.2"
   },
   "receipt_version": 1,
   "targets": [
