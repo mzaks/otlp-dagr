@@ -224,6 +224,7 @@ func withSpools(dir string, fn func([]*store.Query) error) error {
 		}
 		defer m.Close()
 		q := store.NewQuery(m.Reader)
+		q.Name = p
 		q.Validate = true // the file is another process's
 		qs = append(qs, q)
 	}

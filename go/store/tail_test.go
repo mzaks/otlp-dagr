@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -114,6 +115,78 @@ func TestTailKeepsEachTraceOnce(t *testing.T) {
 		// a span after the decision is counted, not copied
 		for k := range ws {
 			ws[k].Close()
+		}
+	}
+}
+
+// A spool that is compacted between passes, and holds a record no reader accepts: every other
+// trace is still kept once and whole, and the bad record is reported once.
+func TestTailOverARing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ring")
+	ring, _, err := store.OpenRing(path, store.RingOptions{MaxBytes: 12 << 10, KeepBytes: 8 << 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ring.Close()
+	enc := pdatabridge.NewStreamBuilder()
+	tail := &store.Tail{Wait: 5 * sec, Reach: 30 * sec, Policy: store.SampleShare(1)}
+	kept, reported := map[pcommon.TraceID]int{}, 0
+	pass := func(now uint64) {
+		q, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.Validate = true
+		if _, err := tail.Pass(now, []*store.Query{q}, func(rec []byte) error {
+			for _, rs := range pdatabridge.FromRecord(rec).ResourceSpans().All() {
+				for _, s := range rs.ScopeSpans().At(0).Spans().All() {
+					kept[s.TraceID()]++
+				}
+			}
+			return nil
+		}); err != nil {
+			reported++
+		}
+	}
+	const n = 300
+	now := 1000 * sec
+	for i := 1; i <= n; i++ {
+		now += sec
+		td := ptrace.NewTraces()
+		spans := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
+		for k := max(1, i-1); k <= i; k++ { // a trace's two spans come in two records
+			s := spans.AppendEmpty()
+			s.SetTraceID(pcommon.TraceID{1, byte(k >> 8), byte(k)})
+			s.SetStartTimestamp(pcommon.Timestamp(now - sec))
+			s.SetEndTimestamp(pcommon.Timestamp(now))
+		}
+		rec := enc.AppendRecord(nil, now, td)
+		if i == n/2 { // a trace ID that claims more bytes than there are
+			bad := enc.AppendRecord(nil, now, td)
+			at := bytes.Index(bad, []byte{1, byte((i - 1) >> 8), byte(i - 1), 0, 0})
+			bad[at-1] = 0xff
+			if err := ring.Append(bad); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := ring.Append(rec); err != nil {
+			t.Fatal(err)
+		}
+		if i%3 == 0 {
+			pass(now)
+		}
+	}
+	pass(now + 10*sec)
+	if ring.Compactions() < 2 || reported != 1 {
+		t.Fatalf("%d compactions, %d errors", ring.Compactions(), reported)
+	}
+	for i := 1; i <= n; i++ {
+		want := 2
+		if i == n {
+			want = 1
+		}
+		if got := kept[pcommon.TraceID{1, byte(i >> 8), byte(i)}]; got != want {
+			t.Fatalf("trace %d: %d spans kept, want %d", i, got, want)
 		}
 	}
 }

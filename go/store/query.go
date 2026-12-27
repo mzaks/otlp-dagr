@@ -63,6 +63,9 @@ func (s Stats) String() string {
 type Query struct {
 	r *spool.Reader
 
+	// Name tells a Tail which spool this is from one pass to the next; its path will do.
+	Name string
+
 	// Validate walks each batch's ResourceSpans through the graph's checking entry point.
 	// Off by default: a spool this process wrote is not untrusted input. Turn it on for
 	// a spool that arrived from somewhere else — it walks the reachable graph once, so
@@ -97,7 +100,7 @@ func Open(path string) (*Query, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Query{r: r}, nil
+	return &Query{r: r, Name: path}, nil
 }
 
 // NewQuery wraps a spool already in hand.

@@ -75,6 +75,26 @@ func (s Summary) DurationNanos() uint64 {
 // HasError reports whether any span in the window carried STATUS_CODE_ERROR.
 func (s Summary) HasError() bool { return s.ErrorSpans > 0 }
 
+// add folds one span of the trace in; batch numbers the record it was found in.
+func (s *Summary) add(sp Span, batch int) {
+	s.Spans++
+	if batch != s.lastBatch {
+		s.Batches++
+		s.lastBatch = batch
+	}
+	if v, ok := sp.Acc.StartTimeUnixNano(); ok && v < s.FirstNano {
+		s.FirstNano = v
+	}
+	if v, ok := sp.Acc.EndTimeUnixNano(); ok && v > s.LastNano {
+		s.LastNano = v
+	}
+	if st, ok := sp.Acc.Status(); ok {
+		if c, ok := st.Code(); ok && c == g.StatusCodeStatusCodeError {
+			s.ErrorSpans++
+		}
+	}
+}
+
 // DecideStats is what a decision pass cost.
 type DecideStats struct {
 	Scan          Stats
@@ -130,24 +150,7 @@ func (s *Sampler) DecideAll(now uint64, qs ...*Query) (*Decisions, error) {
 			s.sums = append(s.sums, Summary{ID: key, FirstNano: ^uint64(0), lastBatch: -1})
 			s.index[key] = at
 		}
-		sum := &s.sums[at]
-
-		sum.Spans++
-		if b := base + sp.Batch; b != sum.lastBatch {
-			sum.Batches++
-			sum.lastBatch = b
-		}
-		if v, ok := sp.Acc.StartTimeUnixNano(); ok && v < sum.FirstNano {
-			sum.FirstNano = v
-		}
-		if v, ok := sp.Acc.EndTimeUnixNano(); ok && v > sum.LastNano {
-			sum.LastNano = v
-		}
-		if st, ok := sp.Acc.Status(); ok {
-			if c, ok := st.Code(); ok && c == g.StatusCodeStatusCodeError {
-				sum.ErrorSpans++
-			}
-		}
+		s.sums[at].add(sp, base+sp.Batch)
 		return true
 	}
 	for _, q := range qs {
