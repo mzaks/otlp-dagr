@@ -37,6 +37,10 @@ exporters:
     import: otlpdagr/exporter
     name: dagrfileexporter
 
+processors:
+  # the standard counterpart of store.Tail in the live comparison (Dagr spec/54 §10)
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor v${CONTRIB_VERSION}
+
 extensions:
   # /debug/pprof on the running collector — `roundtrip.sh profile` records the PGO
   # profile (ocb/default.pgo) through it.
