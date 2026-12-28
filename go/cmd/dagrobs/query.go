@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -21,6 +22,23 @@ import (
 	"otlpdagr/store"
 )
 
+func countSpans(path string) (n int) {
+	if strings.HasSuffix(path, ".dagr") {
+		m, err := spool.Map(path, spool.Traces)
+		check(err)
+		n, _, err = store.NewQuery(m.Reader).SpanCount()
+		check(err)
+		return n
+	}
+	recs, _ := protoRecords(path)
+	for _, r := range recs {
+		td, err := (&ptrace.ProtoUnmarshaler{}).UnmarshalTraces(r)
+		check(err)
+		n += td.SpanCount()
+	}
+	return n
+}
+
 // queryBench times three queries on a Dagr spool and on a collector's OTLP file (fileexporter,
 // format proto: 4-byte big-endian length, request). The two must hold the same spans. The
 // protobuf side gets an index of its records for free, so "last N" decodes only what it needs.
@@ -30,7 +48,14 @@ func queryBench(args []string) {
 	protoPath := fs.String("proto", "", "a collector's file (default: the spool's own batches, re-encoded)")
 	window := fs.Int("window", 100000, "tail sampling: the newest N spans")
 	identity := fs.Bool("identity", false, "print a digest of each file's spans without their times, and stop")
+	count := fs.Bool("count", false, "print how many spans the files given as arguments hold, Dagr or protobuf, and stop")
 	fs.Parse(args)
+	if *count {
+		for _, path := range fs.Args() {
+			fmt.Println(countSpans(path), path)
+		}
+		return
+	}
 
 	m, err := spool.Map(*dagrPath, spool.Traces)
 	check(err)
